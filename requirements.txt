@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+psycopg2-binary
+pika
+python-jose[cryptography]
+pwdlib[argon2]
+python-multipart
