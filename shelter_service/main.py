@@ -1,12 +1,14 @@
-from fastapi import FastAPI ,Depends ,HTTPException
-from pyparsing import Literal
-from pyparsing import Literal
+
+from fastapi import FastAPI ,Depends ,HTTPException ,Header, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from database.database import get_db
 
-from shelter_service.models import Shelter,Need
+from shelter_service.models import Shelter,Need, IdempotencyKey
+from shelter_service.auth import get_current_user, require_roles, check_shelter_ownership
+import hashlib
+import json
 
 
 app = FastAPI(title="Shelter Service")
@@ -39,7 +41,7 @@ class NeedUpdate(BaseModel):
 
 
 #POST /shelters
-@app.post("/shelters", status_code=201)
+@app.post("/shelters", status_code=201, dependencies=[Depends(require_roles("ADMIN"))])
 def create_shelter(shelter: ShelterCreate, db: Session = Depends(get_db)):
 
     name = shelter.name.strip()#لتجنب الفراغات الزائدة في الاسم
@@ -62,7 +64,7 @@ def create_shelter(shelter: ShelterCreate, db: Session = Depends(get_db)):
         )
     return {"message": "Shelter created successfully", "shelter_id": new_shelter.shelter_id}
 #Get/Shelters/{shelter_id}
-@app.get("/shelters/{shelter_id}", status_code=200)
+@app.get("/shelters/{shelter_id}", status_code=200, dependencies=[Depends(check_shelter_ownership)])
 def get_shelter(shelter_id: int, db: Session = Depends(get_db)):
     shelter = db.query(Shelter).filter(Shelter.shelter_id == shelter_id).first()
     if not shelter:
@@ -81,9 +83,58 @@ def get_shelter_by_name(name: str, db: Session = Depends(get_db)):
 
 
 #POST /Shelters/{shelter_id}/needs
-@app.post("/shelters/{shelter_id}/needs", status_code=201)
-def create_need(shelter_id: int, need: NeedCreate, db: Session = Depends(get_db)):
+@app.post(
+    "/shelters/{shelter_id}/needs",
+    status_code=201,
+    dependencies=[Depends(check_shelter_ownership)]
+)
+def create_need(
+    shelter_id: int,
+    need: NeedCreate,
+    response: Response,
+    db: Session = Depends(get_db),
+    idempotency_key: str = Header(..., alias="Idempotency-Key"),
+    current_user: dict = Depends(get_current_user)
+):
+
+    # 1. التأكد من تطابق shelter_id
+    if shelter_id != need.shelter_id:
+        raise HTTPException(
+            status_code=422,
+            detail="Shelter ID in path and body do not match"
+        )
+
+    # 2. إنشاء Hash للطلب
+    request_data = need.model_dump()
+
+    request_hash = hashlib.sha256(
+        json.dumps(request_data, sort_keys=True).encode()
+    ).hexdigest()
+
+    endpoint = f"/shelters/{shelter_id}/needs"
+
+    # 3. البحث عن Idempotency Key
+    existing = db.query(IdempotencyKey).filter(
+        IdempotencyKey.user_id == current_user["user_id"],
+        IdempotencyKey.endpoint == endpoint,
+        IdempotencyKey.idempotency_key == idempotency_key
+    ).first()
+
+    if existing:
+
+        if existing.request_hash != request_hash:
+            raise HTTPException(
+                status_code=409,
+                detail="Idempotency key reused with different data"
+            )
+
+        response.status_code = existing.status_code
+        return existing.response_body
+
+    # 4. التحقق من وجود Shelter
     shelter = get_shelter(shelter_id, db)
+
+    # 5. إنشاء Need
     new_need = Need(
         shelter_id=shelter.shelter_id,
         description=need.description,
@@ -91,17 +142,42 @@ def create_need(shelter_id: int, need: NeedCreate, db: Session = Depends(get_db)
         quantity=need.quantity,
         unit=need.unit
     )
+
     try:
         db.add(new_need)
+
+        # 6. الحصول على need_id دون Commit
+        db.flush()
+
+        result = {
+            "message": "Need created successfully",
+            "need_id": new_need.need_id
+        }
+
+        # 7. حفظ Idempotency Key
+        record = IdempotencyKey(
+            idempotency_key=idempotency_key,
+            user_id=current_user["user_id"],
+            endpoint=endpoint,
+            request_hash=request_hash,
+            response_body=result,
+            status_code=201
+        )
+
+        db.add(record)
+
+        # 8. حفظ العمليتين معًا
         db.commit()
-        db.refresh(new_need)
+
     except IntegrityError:
         db.rollback()
+
         raise HTTPException(
             status_code=409,
-            detail="Failed to create need"
+            detail="Failed to create need or duplicate idempotency key"
         )
-    return {"message": "Need created successfully", "need_id": new_need.need_id}
+
+    return result
 
 
 #GET /Shelters/{shelter_id}/needs
@@ -116,12 +192,13 @@ def get_needs(shelter_id: int, db: Session = Depends(get_db)):
 def get_need(shelter_id: int, need_id: int, db: Session = Depends(get_db)):
     shelter = get_shelter(shelter_id, db)
     need = db.query(Need).filter(Need.shelter_id == shelter.shelter_id, Need.need_id == need_id).first()
-    if not need:
+    if not need:#لو اختار معرف الحاجة ولم يتم العثور على الحاجة، سيتم رفع استثناء HTTPException مع رمز الحالة 404 (Not Found) ورسالة تفيد بأن الحاجة غير موجودة.
         raise HTTPException(status_code=404, detail="Need not found")
     return need
 
 #Put/Shelters/{shelter_id}/needs/{need_id}
-@app.put("/shelters/{shelter_id}/needs/{need_id}", status_code=200)
+@app.put("/shelters/{shelter_id}/needs/{need_id}", 
+         status_code=200, dependencies=[Depends(check_shelter_ownership)])
 def update_need(shelter_id: int, need_id: int, need_update: NeedUpdate, db: Session = Depends(get_db)):
     shelter = get_shelter(shelter_id, db)
     need = db.query(Need).filter(Need.shelter_id == shelter.shelter_id, Need.need_id == need_id).first()

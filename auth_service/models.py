@@ -6,7 +6,7 @@ from sqlalchemy import (Column,Integer,
     func
 )
 
-from database import Base
+from database.database import Base
 
 
 class User(Base):

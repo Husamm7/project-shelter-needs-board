@@ -1,3 +1,4 @@
+import os
 import time
 import hashlib
 import jwt
@@ -7,8 +8,8 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
-from database import get_db
-from models import User
+from database.database import get_db
+from auth_service.models import User
 
 
 class UserRegisterSchema(BaseModel):
@@ -45,7 +46,10 @@ class TokenResponseSchema(BaseModel):
     username: str
 
 
-JWT_SECRET = "super-secret-key-up-distributed-systems-2026"
+JWT_SECRET = os.getenv(
+    "JWT_SECRET",
+    "super-secret-key-up-distributed-systems-2026",
+)
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRES_IN = 3600
 

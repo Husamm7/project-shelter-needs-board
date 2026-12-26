@@ -1,62 +1,112 @@
 services:
   db:
-    image: postgres:16
-    container_name: postgres-shelter
-
+    image: postgres:16-alpine
+    container_name: shelter-db
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: "123456"
       POSTGRES_DB: shelter_needs_db
-
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
     ports:
       - "5432:5432"
-
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+     - pgdata:/var/lib/postgresql/data
+     - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
 
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d shelter_needs_db"]
       interval: 5s
-      timeout: 3s
-      retries: 5
-      start_period: 10s
-
-    restart: unless-stopped
-
-  pgadmin:
-    image: dpage/pgadmin4
-    container_name: pgadmin-shelter
-
-    ports:
-      - "5050:80"
-
-    environment:
-      PGADMIN_DEFAULT_EMAIL: admin@admin.com
-      PGADMIN_DEFAULT_PASSWORD: admin
-
-    depends_on:
-      db:
-        condition: service_healthy
-
+      timeout: 5s
+      retries: 10
     restart: unless-stopped
 
   rabbitmq:
-    image: rabbitmq:3-management
-    container_name: rabbitmq-shelter
-
+    image: rabbitmq:3.13-management-alpine
+    container_name: shelter-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-shelter_board}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-shelter123}
     ports:
       - "5672:5672"
       - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
 
+  auth_service:
+    build:
+      context: .
+      dockerfile: auth_service/Dockerfile
+    container_name: auth-service
     environment:
-      RABBITMQ_DEFAULT_USER: shelter_board
-      RABBITMQ_DEFAULT_PASS: shelter123
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-123456}@db:5432/shelter_needs_db
+      JWT_SECRET: ${JWT_SECRET:-super-secret-key-up-distributed-systems-2026}
+    ports:
+      - "8001:8001"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
 
-    volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
+  shelter_service:
+    build:
+      context: .
+      dockerfile: shelter_service/Dockerfile
+    container_name: shelter-service
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-123456}@db:5432/shelter_needs_db
+      JWT_SECRET: ${JWT_SECRET:-super-secret-key-up-distributed-systems-2026}
+    ports:
+      - "8002:8002"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
 
+  assignment_service:
+    build:
+      context: .
+      dockerfile: assignment_service/Dockerfile
+    container_name: assignment-service
+    ports:
+      - "8003:8003"
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-123456}@db:5432/shelter_needs_db
+      JWT_SECRET: ${JWT_SECRET:-super-secret-key-up-distributed-systems-2026}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-shelter_board}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-shelter123}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-shelter_events}
+      ASSIGNMENT_OUTBOX_WORKER_ENABLED: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  shelter_consumer:
+    build:
+      context: .
+      dockerfile: shelter_service/Dockerfile
+    container_name: shelter-rabbitmq-consumer
+    command: ["python", "-m", "shelter_service.rabbitmq_consumer"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-123456}@db:5432/shelter_needs_db
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-shelter_board}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-shelter123}
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-shelter_events}
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
-  postgres_data:
-  rabbitmq_data:
+  pgdata:

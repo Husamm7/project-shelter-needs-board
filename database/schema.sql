@@ -1,22 +1,4 @@
---للصلاحيات
 
-    user_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    username VARCHAR(100) NOT NULL UNIQUE,
-    email VARCHAR(255) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    role VARCHAR(20) NOT NULL
-        CHECK (role IN ('ADMIN', 'SHELTER', 'ORGANIZATION')),
-    shelter_id BIGINT,
-    organization_id BIGINT,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (shelter_id)
-        REFERENCES shelters(shelter_id),
-
-    FOREIGN KEY (organization_id)
-        REFERENCES organizations(organization_id)
-);
 
 
 
@@ -70,5 +52,54 @@ CREATE TABLE deliveries(
     quantity NUMERIC(12,2) NOT NULL CHECK(quantity>0),
     delivery_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
      FOREIGN KEY(assignment_id)REFERENCES assignments(assignment_id)
-)
+);
 
+
+
+--للصلاحيا
+CREATE TABLE users (
+    user_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    username VARCHAR(100) NOT NULL UNIQUE,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(20) NOT NULL
+        CHECK (role IN ('ADMIN', 'SHELTER', 'ORGANIZATION')),
+    shelter_id BIGINT,
+    organization_id BIGINT,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (shelter_id)
+        REFERENCES shelters(shelter_id),
+
+    FOREIGN KEY (organization_id)
+        REFERENCES organizations(organization_id)
+);
+
+
+CREATE TABLE idempotency_keys (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+
+    idempotency_key VARCHAR(255) NOT NULL,
+
+    user_id BIGINT NOT NULL,
+
+    endpoint VARCHAR(255) NOT NULL,
+
+    request_hash VARCHAR(64) NOT NULL,
+
+    response_body JSONB,
+
+    status_code INTEGER,
+
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    UNIQUE (user_id, endpoint, idempotency_key)
+);
+
+--inbox ل shelter_service  لتخزين الرسائل المستلمة من الخدمات الأخرى. يحتوي الجدول على أعمدة لتخزين معرف الرسالة (message_id) ونوع الحدث (event_type) وتاريخ المعالجة (processed_at). يتم استخدام هذا الجدول لضمان معالجة الرسائل بشكل متسلسل ومنع تكرار المعالجة لنفس الرسالة.
+CREATE TABLE IF NOT EXISTS inbox_messages (
+    message_id VARCHAR(255) PRIMARY KEY,
+    event_type VARCHAR(100) NOT NULL,
+    processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

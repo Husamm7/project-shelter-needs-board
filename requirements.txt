@@ -8,3 +8,7 @@ pwdlib[argon2]
 python-multipart
 tenacity
 pika
+jwt
+pydantic[email]
+PyJWT
+psycopg[binary]
