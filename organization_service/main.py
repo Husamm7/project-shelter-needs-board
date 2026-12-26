@@ -1,5 +1,8 @@
 from fastapi import FastAPI
-from organization_service.routes import router
+try:
+    from routes import router
+except ImportError:
+    from organization_service.routes import router
 
 app = FastAPI(
     title="Organization Management Service",

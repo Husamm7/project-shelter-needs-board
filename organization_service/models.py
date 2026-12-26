@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from typing import Optional
 
 class OrganizationCreate(BaseModel):
     name: str = Field(..., example="Palestine Red Crescent Society")
@@ -8,4 +9,4 @@ class OrganizationCreate(BaseModel):
 
 class Organization(OrganizationCreate):
     id: str
-    manager_id: str
+    manager_id: Optional[str] = "usr-org-manager-01"

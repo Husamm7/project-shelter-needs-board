@@ -1,15 +1,21 @@
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from typing import List
-from organization_service.models import Organization, OrganizationCreate
+try:
+    from models import Organization, OrganizationCreate
+except ImportError:
+    from organization_service.models import Organization, OrganizationCreate
+
 from shared.auth import verify_token, require_roles
 
 router = APIRouter()
-
 db_organizations: dict[str, Organization] = {}
 
 @router.post("/organizations", response_model=Organization, status_code=status.HTTP_201_CREATED)
-def create_organization(payload: OrganizationCreate, user: dict = Depends(require_roles(["ADMIN", "ORG_MANAGER"]))):
+def create_organization(
+    payload: OrganizationCreate,
+    user: dict = Depends(require_roles(["ADMIN", "ORGANIZATION", "ORG_MANAGER"]))
+):
     org_id = f"org-{uuid.uuid4().hex[:8]}"
     org = Organization(id=org_id, manager_id=user["sub"], **payload.model_dump())
     db_organizations[org_id] = org
