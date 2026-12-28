@@ -67,13 +67,7 @@ CREATE TABLE users (
     shelter_id BIGINT,
     organization_id BIGINT,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-    FOREIGN KEY (shelter_id)
-        REFERENCES shelters(shelter_id),
-
-    FOREIGN KEY (organization_id)
-        REFERENCES organizations(organization_id)
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 

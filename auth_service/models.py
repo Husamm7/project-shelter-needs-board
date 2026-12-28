@@ -42,13 +42,11 @@ class User(Base):
 
     shelter_id = Column(
         BigInteger,
-        ForeignKey("shelters.shelter_id"),
         nullable=True
     )
 
     organization_id = Column(
         BigInteger,
-        ForeignKey("organizations.organization_id"),
         nullable=True
     )
 
