@@ -86,17 +86,18 @@ def create_shelter(shelter: ShelterCreate, current_user: dict = Depends(get_curr
         db.commit()
         db.refresh(new_shelter)
         return {"message": "Shelter created successfully", "shelter_id": new_shelter.shelter_id}
-    except HTTPException:
-        db.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail="An error occurred while creating the shelter"
-        )
+    
     except IntegrityError as e:
         db.rollback()
         raise HTTPException(
             status_code=409,
             detail="Shelter already exists or violates a database constraint"#يوجد تعارض مع اسم مأوى موجود بالفعل أو ينتهك قيد قاعدة البيانات
+        )
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while creating the shelter"
         )
     
 #Get/Shelters/{shelter_id}
