@@ -3,6 +3,7 @@ from fastapi import FastAPI ,Depends ,HTTPException ,Header, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
+from auth_service.models import User
 from database.database import get_db
 
 from shelter_service.models import Shelter,Need, IdempotencyKey
@@ -41,28 +42,63 @@ class NeedUpdate(BaseModel):
 
 
 #POST /shelters
-@app.post("/shelters", status_code=201, dependencies=[Depends(require_roles("ADMIN"))])
-def create_shelter(shelter: ShelterCreate, db: Session = Depends(get_db)):
+@app.post("/shelters", status_code=201, dependencies=[Depends(require_roles("ADMIN", "SHELTER"))])
+def create_shelter(shelter: ShelterCreate, current_user: dict = Depends(get_current_user),db: Session = Depends(get_db)):
 
-    name = shelter.name.strip()#لتجنب الفراغات الزائدة في الاسم
-    # التحقق إذا كان الاسم موجوداً
-    existing_shelter = db.query(Shelter).filter( Shelter.name == name).first()
-    if existing_shelter:
-        raise HTTPException(status_code=409, detail="Shelter with this name already exists")#يوجد تعارض مع اسم مأوى موجود بالفعل
-    new_shelter = Shelter(name=name, location=shelter.location, capacity=shelter.capacity)
+    # 1. الحصول على معلومات المستخدم
+    user_id = current_user["user_id"]
+    role = current_user["role"]
 
     try:
+        # 2. التحقق من المستخدم إذا كان SHELTER
+        if role == "SHELTER_MANAGER":
+            # قفل صف المستخدم لمنع إنشاء مأويين في نفس الوقت
+            user = (
+                db.query(User)
+                .filter(User.user_id == user_id)
+                .with_for_update()
+                .first()
+            )
+            if not user:
+                raise HTTPException(
+                    status_code=404,
+                    detail="User not found"
+                )
+
+            # منع المستخدم من إنشاء مأوى آخر
+            if user.shelter_id is not None:
+                raise HTTPException(
+                    status_code=403,
+                    detail="You already own a shelter"
+                )
+
+        name = shelter.name.strip()#لتجنب الفراغات الزائدة في الاسم
+    # التحقق إذا كان الاسم موجوداً
+        existing_shelter = db.query(Shelter).filter( Shelter.name == name).first()
+        if existing_shelter:
+            raise HTTPException(status_code=409, detail="Shelter with this name already exists")#يوجد تعارض مع اسم مأوى موجود بالفعل
+        new_shelter = Shelter(name=name, location=shelter.location, capacity=shelter.capacity)
+
         db.add(new_shelter)
+        db.flush()  # للحصول على معرف المأوى الجديد دون الحاجة إلى commit بعد
+        if role == "SHELTER_MANAGER":#SHELTER_MANAGER يمكنه إنشاء مأوى واحد فقط، لذلك بعد إنشاء المأوى، نقوم بتحديث معرف المأوى في جدول المستخدمين
+            user.shelter_id = new_shelter.shelter_id
         db.commit()
         db.refresh(new_shelter)
-
-    except IntegrityError:
+        return {"message": "Shelter created successfully", "shelter_id": new_shelter.shelter_id}
+    except HTTPException:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="An error occurred while creating the shelter"
+        )
+    except IntegrityError as e:
         db.rollback()
         raise HTTPException(
             status_code=409,
             detail="Shelter already exists or violates a database constraint"#يوجد تعارض مع اسم مأوى موجود بالفعل أو ينتهك قيد قاعدة البيانات
         )
-    return {"message": "Shelter created successfully", "shelter_id": new_shelter.shelter_id}
+    
 #Get/Shelters/{shelter_id}
 @app.get("/shelters/{shelter_id}", status_code=200, dependencies=[Depends(check_shelter_ownership)])
 def get_shelter(shelter_id: int, db: Session = Depends(get_db)):
