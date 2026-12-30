@@ -1,12 +1,26 @@
-from pydantic import BaseModel, Field
-from typing import Optional
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import BigInteger, Column, DateTime, String, func
+
+from database.database import Base
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    organization_id = Column(BigInteger, primary_key=True)
+    name = Column(String(150), nullable=False, unique=True)
+    contact_email = Column(String(255), nullable=False, unique=True)
+    phone = Column(String(30))
+    created_at = Column(DateTime, server_default=func.now())
+
 
 class OrganizationCreate(BaseModel):
-    name: str = Field(..., example="Palestine Red Crescent Society")
-    org_type: str = Field(..., example="NGO")
-    contact_email: str = Field(..., example="relief@prcs.ps")
-    capacity_level: str = Field(..., example="HIGH")
+    name: str = Field(min_length=2, max_length=150)
+    contact_email: EmailStr
+    phone: str | None = Field(default=None, max_length=30)
 
-class Organization(OrganizationCreate):
-    id: str
-    manager_id: Optional[str] = "usr-org-manager-01"
+
+class OrganizationOut(OrganizationCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    organization_id: int
