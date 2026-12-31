@@ -18,7 +18,7 @@ SHELTER_URL = os.getenv(
 )
 
 #ساستخدم حساب admin لعمل لااختبارات 3
-SHELTER_ID = int(os.getenv("TEST_SHELTER_ID", "1"))#للاختبار هل شغال ال rebbitmq
+SHELTER_ID = int(os.getenv("TEST_SHELTER_ID", "2"))#للاختبار هل شغال ال rebbitmq
 
 TOKEN = os.getenv("TEST_JWT_TOKEN", "")##للاختبار هل شغال ال rebbitmq
 
@@ -35,14 +35,17 @@ def wait_for_status(need_id, expected_status, timeout=15):#الانتظار حت
     while time.time() - start < timeout:#استمر في تنفيذ الحلقة ما دامت المدة المنقضية أقل من 15 ثانية.
 
         response = requests.get(
-            f"{SHELTER_URL}/needs/{need_id}",
+           f"{SHELTER_URL}/shelters/{SHELTER_ID}/needs/{need_id}",
             timeout=5
         )#هنا نرسل HTTP GET إلى Shelter Service #الهدف هو الحصول على بيانات الاحتياج
 
         response.raise_for_status()#التحقق من نجاح طلب HTTP #إذا كان هناك خطأ HTTP، فإن الدالة تتوقف باستثناء ما لم تتم معالجته. 
         
+        current_status = response.json()["status"]
 
-        if response.json()["status"] == expected_status:# التحقق من حالة Need
+        print(f"Current Need status: {current_status}")
+
+        if current_status== expected_status:# التحقق من حالة Need
             return True
 
         time.sleep(1)#الانتظار ثانية واحدة لأن الـ Consumer قد يحتاج وقتًا لمعالجة الرسالة وتحديث PostgreSQL
