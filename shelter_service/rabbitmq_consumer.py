@@ -3,6 +3,7 @@ import json
 import os
 import logging
 import hashlib
+import time
 
 from sqlalchemy.dialects.postgresql import insert
 from database.database import SessionLocal
@@ -222,5 +223,25 @@ def start_consumer():
             connection.close()
 
 
+
 if __name__ == "__main__":
-    start_consumer()
+
+    while True:#ل  آلية لإعادة محاولة الاتصال عند حدوث أخطاء الاتصال المحددة.
+        try:
+            start_consumer()
+
+        except (
+            pika.exceptions.AMQPConnectionError,
+            pika.exceptions.StreamLostError,
+            OSError
+        ) as e:
+
+            logger.error(
+                "RabbitMQ connection lost: %s", e
+            )
+
+            logger.info(
+                "Retrying connection in 5 seconds..."
+            )
+
+            time.sleep(5)
